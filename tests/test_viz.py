@@ -220,3 +220,28 @@ class TestBuildTimelineFigure:
         result = tsqc.check(df, rules=[NullRule()])
         fig = result.plot()
         assert isinstance(fig, go.Figure)
+
+
+class TestUnplacedTimestamps:
+    """Naive times inside a DST spring-forward hour localize to NaT."""
+
+    def _result(self):
+        ts = pd.date_range("2026-03-08 00:00", "2026-03-08 05:00", freq="1min")
+        df = pd.DataFrame({"timestamp": ts, "tag_name": "A", "value": range(len(ts))})
+        return tsqc.check(df, assume_tz="America/Chicago")
+
+    def test_plot_and_report_do_not_crash(self, tmp_path):
+        r = self._result()
+        r.plot()
+        r.export_report(str(tmp_path / "r.html"))
+
+    def test_nat_rows_kept_as_separate_issue(self):
+        issues = self._result().issue_summary()
+        unplaced = issues[issues["issue_start_time"] == "NaT"]
+        assert len(unplaced) == 1 and unplaced["n_rows_with_issues"].iloc[0] == 60
+
+    def test_placed_segments_not_ended_by_nat(self):
+        segs = encode_quality_runs(self._result().df, reasons_col="quality_reasons")
+        placed = segs[segs["start"].notna()]
+        assert placed["end"].notna().all() and placed["duration_seconds"].notna().all()
+        assert placed["n_rows"].sum() == 241

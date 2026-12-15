@@ -130,7 +130,7 @@ def _check_single_tag(
                     )
 
     # --- DST ambiguous (from QCResult metadata) ---
-    for ambig_ts in dst_ambiguous_set:
+    for ambig_ts in sorted(dst_ambiguous_set, key=str):  # sets have no stable order
         issues.append(
             {
                 "tag_name": tag,

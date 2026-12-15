@@ -59,7 +59,7 @@ result = tsqc.check(
 | `now` | `None` | Override "current time" used with `tail_grace` (deterministic runs). Does not enable gap detection on its own. |
 | `expected_tags` | `None` | Tags that must be present. A listed tag with zero rows is flagged over the whole window. |
 
-Passing any of `expected_interval`, `gap_factor`, `tail_grace`, `window_start`, `window_end` or `expected_tags` turns on missing-timestamp detection for every tag. Gap detection is off by default, so output is unchanged unless you opt in. When it is on, one row is inserted per missing expected timestamp (value NaN, quality `bad`, reason `missing timestamp`), and a boolean `missing_timestamp` column is added (`qc_missing_timestamp` if the input already has that column). Real rows are never changed. Inserted rows get new integer index labels after the largest existing label; a non-integer index (or MultiIndex) is first reset to `0..n-1`.
+Passing any of `expected_interval`, `gap_factor`, `tail_grace`, `window_start`, `window_end` or `expected_tags` turns on missing-timestamp detection for every tag. Gap detection is off by default, so output is unchanged unless you opt in. When it is on, one row is inserted per missing expected timestamp (value NaN, quality `bad`, reason `missing timestamp`), and a boolean `missing_timestamp` column is added (`qc_missing_timestamp` if the input already has that column). Real rows are never changed. Inserted rows get new integer index labels after the largest existing label; a non-integer, non-unique, or MultiIndex index is first reset to `0..n-1`.
 
 ### Raises
 

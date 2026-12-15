@@ -573,6 +573,13 @@ def check(
 
     # --- Work on a copy ---
     out = df.copy()
+    # Reordering below is label-based, so duplicate index labels (common after
+    # pd.concat of per-tag query results) get a temporary 0..n-1 index. The
+    # caller's labels are restored at the end when no rows were inserted.
+    duplicate_index: pd.Index | None = None
+    if not out.index.is_unique:
+        duplicate_index = out.index
+        out = out.reset_index(drop=True)
     original_row_order = out.index
 
     # --- Normalize timestamps ---
@@ -786,6 +793,9 @@ def check(
                 reasons_col=reasons_col, missing_col=missing_col,
             )
         _warn_low_completeness(completeness)
+
+    if duplicate_index is not None and len(out) == len(duplicate_index):
+        out.index = duplicate_index
 
     # Convert timestamps back to the display timezone so the user sees
     # their original local timestamps in result.df, plot(), etc.

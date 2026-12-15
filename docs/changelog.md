@@ -16,6 +16,12 @@ description: Version history and release notes for the timeseries-qc library.
 - **Results**: a `missing_timestamp` column; `summary()` adds `expected_interval`, `expected_rows`, `n_missing_ts`, `pct_missing_ts`, `first_ts`, `last_ts`; `issue_summary()` segments; `plot()` draws a hatched **missing timestamp** legend entry.
 - **Docs**: `NullRule` now states it does not detect absent rows. New [historian outage example](scada-integration.md#detecting-outages-that-show-up-as-missing-rows).
 
+### Fixes
+
+- `check()` works with duplicate index labels (e.g. `pd.concat` without `ignore_index=True`) and keeps the caller's labels.
+- `plot()` and `export_report()` no longer crash on NaT timestamps (naive times in a DST spring-forward hour); those rows still appear in `issue_summary()`.
+- `check_timestamps()` lists `dst_ambiguous` rows in a stable order.
+
 ## 0.5.0 — 2026-08-02
 
 ### Cleanup

@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Gap detection is opt-in: with none of the new arguments set, output is byte-for-byte identical to 0.5.0.
 - `check_timestamps()` ignores rows inserted by gap detection.
 
+### Fixed
+- `tsqc.check()` no longer fails with "cannot reindex on an axis with duplicate labels" when the input index has duplicate labels, e.g. after `pd.concat` of per-tag query results without `ignore_index=True`. The caller's labels are kept (they are reset to `0..n-1` only if gap detection inserts rows).
+- `plot()` and `export_report()` no longer crash when some timestamps are NaT, e.g. naive times inside a DST spring-forward hour with `assume_tz`. Those rows can't be placed on the time axis, so they are left off the chart but still listed in `issue_summary()` (start/end `NaT`).
+- `check_timestamps()` lists `dst_ambiguous` rows in a stable, sorted order instead of set order, so reports are reproducible.
+
 ## [0.5.0] - 2026-08-02
 
 ### Changed

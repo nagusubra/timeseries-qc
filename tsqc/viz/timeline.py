@@ -41,6 +41,8 @@ def _bar_trace(sub: pd.DataFrame, name: str, color: str, pattern: dict | None = 
 
 def _human_duration(seconds: float) -> str:
     """Convert seconds to a human-readable string like '2h 15m' or '45s'."""
+    if pd.isna(seconds):
+        return "unknown"
     seconds = max(0, int(seconds))
     hours, rem = divmod(seconds, 3600)
     minutes, secs = divmod(rem, 60)
@@ -77,6 +79,10 @@ def build_timeline_figure(
     Returns:
         plotly.graph_objects.Figure
     """
+    if not segments.empty:
+        # Segments of rows with NaT timestamps (see encode_quality_runs) have no
+        # position on the time axis; they still appear in issue_summary().
+        segments = segments[segments["start"].notna() & segments["end"].notna()]
     if segments.empty:
         return go.Figure(layout=go.Layout(title=title))
 
