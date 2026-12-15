@@ -455,14 +455,14 @@ def check(
         quality_map: Dict mapping raw external quality values to tsqc levels, e.g.
             {0: "good", 1: "sus", 2: "bad", 3: "bad", 4: "bad"}. Alternative to
             defining the map in a YAML rules file. YAML takes precedence if both given.
-        expected_interval: Missing-timestamp (gap) detection — expected sampling
+        expected_interval: Missing-timestamp (gap) detection: expected sampling
             interval, e.g. "1min", or "infer" to use each tag's median step.
         gap_factor: A step larger than ``gap_factor * interval`` is a gap. Default 1.5.
         tail_grace: Ingestion-latency allowance; expected timestamps later than
             ``min(window_end, now) - tail_grace`` are not flagged. Default 0.
-        window_start: Start of the queried window (inclusive) — enables
+        window_start: Start of the queried window (inclusive); enables
             leading-gap detection. Naive values use the data's timezone.
-        window_end: End of the queried window (inclusive) — enables
+        window_end: End of the queried window (inclusive); enables
             trailing-gap detection (tag stopped reporting).
         now: Override "current time" used with *tail_grace* (deterministic runs).
         expected_tags: Tags that must be present. A listed tag with zero rows
@@ -618,7 +618,7 @@ def check(
         base = candidates[-1] if candidates else implicit_gap
         return base.with_defaults(**gap_defaults) if base is not None else None
 
-    # Row positions in the caller's order — used to splice inserted rows in place.
+    # Row positions in the caller's order, used to splice inserted rows in place.
     row_positions = pd.Index(original_row_order)
     gap_seen = False
     inserted: list[dict] = []

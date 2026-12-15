@@ -17,7 +17,7 @@ class NullRule(Rule):
 
     .. note::
         ``NullRule`` only scores rows that **exist**. It does **not** detect
-        absent rows — e.g. a historian that simply returns fewer rows when a
+        absent rows, e.g. a historian that simply returns fewer rows when a
         tag stops reporting. Use :class:`~tsqc.rules.gap.GapRule` (or the
         ``expected_interval`` / ``window_start`` / ``window_end`` arguments of
         :func:`tsqc.check`) to detect missing timestamps.

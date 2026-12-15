@@ -464,7 +464,7 @@ When generating code using timeseries-qc, verify:
 - [ ] Quality levels are "good", "sus", or "bad" (not "suspect" or other variants)
 - [ ] YAML check names are: null, flatline, range, delta, outlier, gap
 - [ ] External quality mode is "exclusive", "combined", or "none"
-- [ ] Historian data where outages return *fewer rows*: enable gap detection (`window_start`/`window_end`/`tail_grace`) — `NullRule` cannot see absent rows
+- [ ] Historian data where outages return *fewer rows*: enable gap detection (`window_start`/`window_end`/`tail_grace`); `NullRule` cannot see absent rows
 
 ---
 

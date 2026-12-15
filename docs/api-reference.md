@@ -54,8 +54,8 @@ result = tsqc.check(
 | `expected_interval` | `None` | Missing-timestamp detection: expected sampling interval (e.g. `"1min"`), or `"infer"` for each tag's median step. See [GapRule](rules.md#gaprule-missing-timestamps). |
 | `gap_factor` | `None` (1.5) | A step longer than `gap_factor × interval` is a gap. Must be > 1. |
 | `tail_grace` | `None` (0) | Ingestion-latency allowance: expected timestamps after `min(window_end, now) − tail_grace` are not flagged. |
-| `window_start` | `None` | Start of the queried window (inclusive) — enables leading-gap detection. Naive values use the data's timezone. |
-| `window_end` | `None` | End of the queried window (inclusive) — enables trailing-gap detection (tag stopped reporting). |
+| `window_start` | `None` | Start of the queried window (inclusive); enables leading-gap detection. Naive values use the data's timezone. |
+| `window_end` | `None` | End of the queried window (inclusive); enables trailing-gap detection (tag stopped reporting). |
 | `now` | `None` | Override "current time" used with `tail_grace` (deterministic runs). Does not enable gap detection on its own. |
 | `expected_tags` | `None` | Tags that must be present. A listed tag with zero rows is flagged over the whole window. |
 

@@ -17,6 +17,10 @@ updates:
           - "pandas"
           - "plotly"
           - "pyyaml"
+      # docs-requirements.txt: one PR for all MkDocs packages instead of one per bump
+      docs-dependencies:
+        patterns:
+          - "mkdocs*"
 
   - package-ecosystem: "github-actions"
     directory: "/"

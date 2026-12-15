@@ -18,7 +18,7 @@ Each rule evaluates a pandas Series of values and returns a boolean Series of fl
 
 ## What built-in rules are available?
 
-`timeseries-qc` ships five value rules — `NullRule`, `FlatlineRule`, `DeltaRule`, `RangeRule`, and `OutlierRule` — plus `GapRule` for missing timestamps (absent rows).
+`timeseries-qc` ships five value rules (`NullRule`, `FlatlineRule`, `DeltaRule`, `RangeRule`, and `OutlierRule`) plus `GapRule` for missing timestamps (absent rows).
 
 ### NullRule
 
@@ -139,12 +139,12 @@ Supports both **global** (full-series) and **rolling** (time-windowed) computati
 
 ### GapRule (missing timestamps)
 
-*New in 0.6.0.* Detects **absent rows**: expected timestamps that the data source never returned. Default level: `bad`. Opt-in — it is never part of the default rule set.
+*New in 0.6.0.* Detects **absent rows**: expected timestamps that the data source never returned. Default level: `bad`. Opt-in: it is never part of the default rule set.
 
 Every other rule maps a value Series to a same-index boolean mask, so it can only flag rows that exist. `GapRule` instead runs in an **align-to-expected-grid** stage inside `tsqc.check()`:
 
 1. For each tag, the expected sampling interval is taken from `expected_interval`, or inferred as the median step between distinct timestamps (falling back to `default_interval`, `1min`, when a tag has fewer than 3 samples).
-2. Any step longer than `gap_factor × interval` (default 1.5) is a gap. With `window_start` / `window_end`, gaps **before the first** and **after the last** sample are also found — the classic "tag stopped reporting" outage is a trailing gap.
+2. Any step longer than `gap_factor × interval` (default 1.5) is a gap. With `window_start` / `window_end`, gaps **before the first** and **after the last** sample are also found; the classic "tag stopped reporting" outage is a trailing gap.
 3. One placeholder row is inserted per missing expected timestamp: `value` NaN, tag filled in, quality = rule level, reason `missing timestamp`, and a boolean `missing_timestamp` column set to `True`.
 4. Real rows are **never** changed, dropped, or re-scored. Value rules (null, flatline, delta, …) only ever see real rows.
 
@@ -152,8 +152,8 @@ Every other rule maps a value Series to a same-index boolean mask, so it can onl
 |---|---|---|
 | `expected_interval` | `None` (infer) | Sampling interval, e.g. `"1min"`; `None` / `"infer"` = per-tag median step |
 | `gap_factor` | `1.5` | A step `> gap_factor × interval` is a gap (must be > 1) |
-| `window_start` | `None` | Start of the queried window — enables leading-gap detection |
-| `window_end` | `None` | End of the queried window — enables trailing-gap detection |
+| `window_start` | `None` | Start of the queried window; enables leading-gap detection |
+| `window_end` | `None` | End of the queried window; enables trailing-gap detection |
 | `tail_grace` | `0` | Ingestion-latency allowance: nothing after `min(window_end, now) − tail_grace` is flagged |
 | `now` | wall clock | Override "current time" (deterministic tests / replays) |
 | `default_interval` | `"1min"` | Interval used when it cannot be inferred |

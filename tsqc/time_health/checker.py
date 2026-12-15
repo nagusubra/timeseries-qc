@@ -170,7 +170,7 @@ def check_timestamps(
     time_col = result.time_col
     tag_col = result.tag_col
 
-    # Rows inserted by gap detection are not delivered data — exclude them.
+    # Rows inserted by gap detection are not delivered data; exclude them.
     missing_col = getattr(result, "missing_col", None)
     if missing_col is not None and missing_col in df.columns:
         df = df.loc[~df[missing_col].to_numpy(dtype=bool)]

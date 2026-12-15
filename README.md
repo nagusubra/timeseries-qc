@@ -65,7 +65,7 @@ A simple, easy-to-digest timeseries data quality check. Catch issues in your pro
 
 - **External quality column** — ingest a pre-existing historian/SCADA quality column and use it exclusively or merge it with internal rules (`exclusive`, `combined`, `none` modes)
 - **Five built-in value rules** cover ≥90% of real-world bad data: `NullRule`, `FlatlineRule`, `DeltaRule`, `RangeRule`, `OutlierRule`
-- **Missing-timestamp detection** (`GapRule`, opt-in) — historian outages that return *fewer rows* instead of NaN rows are flagged as `bad` placeholder rows: `tsqc.check(df, window_start=..., window_end=..., tail_grace="2h")`
+- **Missing-timestamp detection** (`GapRule`, opt-in): historian outages that return *fewer rows* instead of NaN rows are flagged as `bad` placeholder rows: `tsqc.check(df, window_start=..., window_end=..., tail_grace="2h")`
 - **Timeline chart** (`result.plot()`) — Plotly Gantt-style, one row per tag, Green/Yellow/Red, hover tooltips
 - **YAML config** — non-coders set thresholds in a text file, no Python required
 - **Timestamp health** (`result.check_timestamps()`) — detects gaps, duplicates, non-monotonic, freq drift, DST ambiguity

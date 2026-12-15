@@ -73,13 +73,13 @@ class QCResult:
                  pct_good, pct_sus, pct_bad
 
         With gap detection enabled, these columns are appended:
-            expected_interval — interval used (given or inferred) per tag
-            expected_rows     — distinct real timestamps inside
+            expected_interval: interval used (given or inferred) per tag
+            expected_rows    : distinct real timestamps inside
                                 [window_start, window_end] (bounds optional)
                                 + missing timestamps
-            n_missing_ts      — inserted rows (missing expected timestamps)
-            pct_missing_ts    — 100 * n_missing_ts / expected_rows
-            first_ts, last_ts — first / last *real* timestamp (NaT if none)
+            n_missing_ts     : inserted rows (missing expected timestamps)
+            pct_missing_ts   : 100 * n_missing_ts / expected_rows
+            first_ts, last_ts: first / last *real* timestamp (NaT if none)
         ``total_rows`` and the pct_* columns include the inserted rows.
         """
         df = self._df

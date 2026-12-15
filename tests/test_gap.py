@@ -1,4 +1,4 @@
-"""Tests for missing-timestamp (completeness) detection — GapRule & check() kwargs."""
+"""Tests for missing-timestamp (completeness) detection: GapRule & check() kwargs."""
 
 from __future__ import annotations
 
@@ -287,7 +287,7 @@ class TestGapIntegration:
         r = _check(df, rules=[FlatlineRule(window="30min")], expected_interval="1min")
         issues = r.issue_summary()
         kinds = [k.split(" @")[0] for k in issues["reasons"]]
-        # flatline before the gap, the gap itself, flatline after — never one joined run
+        # flatline before the gap, the gap itself, flatline after, never one joined run
         assert kinds.count("missing timestamp") == 1
         assert kinds.count("flatline") == 2
         gap_row = issues[issues["reasons"] == "missing timestamp"].iloc[0]

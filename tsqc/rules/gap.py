@@ -1,4 +1,4 @@
-"""Completeness (missing-timestamp) detection — ``GapRule``.
+"""Completeness (missing-timestamp) detection: ``GapRule``.
 
 Every other rule maps a value Series to a same-index boolean mask, so it can
 only ever flag rows that *exist*. Historians and SCADA systems usually report
@@ -90,7 +90,7 @@ class GapRule(Rule):
     sampling grid and inserts one row per missing expected timestamp
     (value NaN, quality = *level*, reason ``"missing timestamp"``).
 
-    Default level: "bad". Opt-in — never part of the default rule set.
+    Default level: "bad". Opt-in: never part of the default rule set.
 
     Parameters:
         expected_interval: Sampling interval, e.g. "1min" / ``pd.Timedelta``.
@@ -119,7 +119,7 @@ class GapRule(Rule):
     How expected timestamps are placed:
         * Interior gap between samples ``t0`` and ``t1`` (``t1 - t0 >
           gap_factor * interval``): ``round((t1 - t0) / interval) - 1``
-          rows at ``t0 + k * interval`` — the grid is anchored on the real
+          rows at ``t0 + k * interval``; the grid is anchored on the real
           data, so off-grid samples (e.g. hh:mm:30) never create false gaps.
         * Leading gap: rows at ``first - k * interval`` that are
           ``>= window_start``.
@@ -168,7 +168,7 @@ class GapRule(Rule):
         self.now = now
 
     def check(self, series: pd.Series) -> pd.Series:
-        """Existing rows are never flagged — see :meth:`find_missing`."""
+        """Existing rows are never flagged; see :meth:`find_missing`."""
         return pd.Series(False, index=series.index)
 
     def with_defaults(self, **defaults) -> "GapRule":
@@ -259,13 +259,13 @@ class GapRule(Rule):
                     np.cumsum(counts) - counts, counts
                 )
                 pieces.append(base + (offsets + 1) * step)
-            # Leading gap — virtual sample one interval before window_start
+            # Leading gap: virtual sample one interval before window_start
             if start is not None:
                 lead = vals[0] - start.value
                 if lead > (factor - 1) * step:
                     n = lead // step
                     pieces.append(vals[0] - np.arange(n, 0, -1, dtype=np.int64) * step)
-            # Trailing gap — virtual sample one interval after the cut-off
+            # Trailing gap: virtual sample one interval after the cut-off
             if end is not None:
                 trail = cutoff.value - vals[-1]
                 if trail > (factor - 1) * step:
