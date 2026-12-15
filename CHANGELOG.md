@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
+### Added
+- **Missing-timestamp (completeness) detection.** Historians often report an outage by returning *fewer rows* instead of NaN rows, which no existing rule could see. The new `GapRule` (`tsqc/rules/gap.py`, YAML `check: gap`, default level `bad`) compares each tag's timestamps with its expected sampling grid and inserts one row per missing expected timestamp (value NaN, reason `missing timestamp`). Interior, leading, and trailing gaps are detected, as are tags with zero rows.
+- New `tsqc.check()` arguments: `expected_interval` (or `"infer"` = per-tag median step), `gap_factor` (default 1.5), `window_start`, `window_end`, `tail_grace` (ingestion-latency allowance), `now` (deterministic override), and `expected_tags` (flag tags that returned zero rows). Passing any of these enables gap detection.
+- A boolean `missing_timestamp` output column marks inserted rows (`qc_missing_timestamp` on a name conflict). A new `QCResult.gap_detection` property reports whether detection ran.
+- `summary()` gains `expected_interval`, `expected_rows`, `n_missing_ts`, `pct_missing_ts`, `first_ts`, `last_ts` when gap detection is enabled.
+- `issue_summary()` reports missing-timestamp runs as their own segments. `plot()` draws them as a hatched red trace labelled **missing timestamp** (new `missing_color=` argument).
+- A warning when a tag returns less than 50% of its expected rows, or when an expected tag has zero rows and no window is given to flag it against.
+- Docs: `GapRule` section in the Rule Engine page, a "Detecting outages that show up as missing rows" historian/SCADA example, API/YAML reference updates, and an architecture design note.
+
+### Changed
+- `NullRule` docstring and docs now state that it does **not** detect absent rows, and point to `GapRule`.
+- Gap detection is opt-in: with none of the new arguments set, output is byte-for-byte identical to 0.5.0.
+- `check_timestamps()` ignores rows inserted by gap detection.
+
 ## [0.5.0] - 2026-08-02
 
 ### Changed
