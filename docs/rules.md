@@ -8,7 +8,7 @@ og_description: How the timeseries-qc rule engine works — five built-in rules,
 # Rule Engine
 
 !!! abstract "TL;DR"
-    Rules evaluate each tag's values and flag rows as `sus` or `bad`. Five built-ins cover nulls, flatlines, deltas, ranges, and outliers; use `CustomRule` for anything else. Worst level wins when multiple rules fire.
+    Rules evaluate each tag's values and flag rows as `sus` or `bad`. Five built-ins cover nulls, flatlines, deltas, ranges, and outliers; opt-in `GapRule` flags missing timestamps (absent rows); use `CustomRule` for anything else. Worst level wins when multiple rules fire.
 
 The rule engine is the core of `timeseries-qc`. Rules define what constitutes bad or suspect data.
 
@@ -18,7 +18,7 @@ Each rule evaluates a pandas Series of values and returns a boolean Series of fl
 
 ## What built-in rules are available?
 
-`timeseries-qc` ships five built-ins: `NullRule`, `FlatlineRule`, `DeltaRule`, `RangeRule`, and `OutlierRule`.
+`timeseries-qc` ships five value rules — `NullRule`, `FlatlineRule`, `DeltaRule`, `RangeRule`, and `OutlierRule` — plus `GapRule` for missing timestamps (absent rows).
 
 ### NullRule
 
@@ -26,6 +26,9 @@ Flags rows where the value is `NaN`, `None`, or `pd.NA`.
 
 - Default level: `bad`
 - Configuration: `{check: null, level: bad}`
+
+!!! warning "NullRule does not detect absent rows"
+    `NullRule` can only flag rows that **exist**. Historians and SCADA systems usually report an outage by returning **fewer rows**, not NaN rows. A tag that stops reporting therefore looks 100% good to `NullRule`. Use [`GapRule`](#gaprule-missing-timestamps) (or `tsqc.check(..., expected_interval=..., window_start=..., window_end=...)`) to detect missing timestamps.
 
 ### FlatlineRule
 
@@ -134,6 +137,67 @@ Supports both **global** (full-series) and **rolling** (time-windowed) computati
     level: bad
   ```
 
+### GapRule (missing timestamps)
+
+*New in 0.6.0.* Detects **absent rows**: expected timestamps that the data source never returned. Default level: `bad`. Opt-in — it is never part of the default rule set.
+
+Every other rule maps a value Series to a same-index boolean mask, so it can only flag rows that exist. `GapRule` instead runs in an **align-to-expected-grid** stage inside `tsqc.check()`:
+
+1. For each tag, the expected sampling interval is taken from `expected_interval`, or inferred as the median step between distinct timestamps (falling back to `default_interval`, `1min`, when a tag has fewer than 3 samples).
+2. Any step longer than `gap_factor × interval` (default 1.5) is a gap. With `window_start` / `window_end`, gaps **before the first** and **after the last** sample are also found — the classic "tag stopped reporting" outage is a trailing gap.
+3. One placeholder row is inserted per missing expected timestamp: `value` NaN, tag filled in, quality = rule level, reason `missing timestamp`, and a boolean `missing_timestamp` column set to `True`.
+4. Real rows are **never** changed, dropped, or re-scored. Value rules (null, flatline, delta, …) only ever see real rows.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `expected_interval` | `None` (infer) | Sampling interval, e.g. `"1min"`; `None` / `"infer"` = per-tag median step |
+| `gap_factor` | `1.5` | A step `> gap_factor × interval` is a gap (must be > 1) |
+| `window_start` | `None` | Start of the queried window — enables leading-gap detection |
+| `window_end` | `None` | End of the queried window — enables trailing-gap detection |
+| `tail_grace` | `0` | Ingestion-latency allowance: nothing after `min(window_end, now) − tail_grace` is flagged |
+| `now` | wall clock | Override "current time" (deterministic tests / replays) |
+| `default_interval` | `"1min"` | Interval used when it cannot be inferred |
+| `level` | `"bad"` | `"bad"` or `"sus"` |
+
+```python
+import tsqc
+
+result = tsqc.check(
+    df,
+    assume_tz="America/Chicago",
+    expected_interval="1min",           # or "infer"
+    window_start="2026-03-01 00:00",    # naive bounds use the data's timezone
+    window_end="2026-03-02 15:00",
+    tail_grace="2h",                    # tolerate normal ingestion latency
+    expected_tags=["TAG-A", "TAG-B"],   # a listed tag with ZERO rows is flagged too
+)
+result.summary()[["tag_name", "expected_rows", "n_missing_ts", "pct_missing_ts", "last_ts"]]
+```
+
+Passing any of `expected_interval`, `gap_factor`, `tail_grace`, `window_start`, `window_end` or `expected_tags` to `check()` enables gap detection for every tag. A `GapRule` in `rules=` or YAML (`check: gap`) enables it only for the tags it applies to. Its own settings take precedence over the `check()` arguments, which fill in whatever the rule leaves unset.
+
+**How expected timestamps are placed.** All arithmetic is done in UTC, so DST transitions and timezone-rule changes never create or hide gaps.
+
+- **Interior gap** between samples `t0` and `t1`: `round((t1 − t0) / interval) − 1` rows at `t0 + k × interval`. The grid is anchored on the real data, so off-grid samples (e.g. `hh:mm:30`) and small jitter never create false gaps.
+- **Leading gap**: rows at `first − k × interval` that are `≥ window_start`.
+- **Trailing gap**: rows at `last + k × interval` up to `min(window_end, now) − tail_grace`.
+- **Zero rows** (via `expected_tags`, or an empty single-tag frame): the whole grid `window_start + k × interval` up to the cut-off. Needs both window bounds.
+- If `window_start` is later than the cut-off (the window is still in the future), nothing is checked and no error is raised.
+
+**Warnings.** `check()` warns when a tag returned less than 50% of its expected rows, and when an expected tag has zero rows but no window is given to flag it against.
+
+**Interaction with other rules.**
+
+- `FlatlineRule` and `OutlierRule` rolling windows only see real rows. A gap at least as long as the flatline `window` breaks a flat run; a shorter gap is bridged by the window, and its time counts toward `min_duration`.
+- In `issue_summary()` and `plot()`, a missing-timestamp segment always **separates** the runs on either side, so flat runs are never silently joined across an outage.
+- `DeltaRule` compares the samples on either side of a gap (unchanged behaviour).
+- `check_timestamps()` ignores inserted rows, so it still reports the raw gap.
+
+**Caveats.**
+
+- Gap detection assumes **regularly sampled** data. Exception-based or compressed historian data (values are only stored on change) has naturally irregular steps; query it as interpolated/sampled data first (e.g. PI `interpolated`), or set a large `gap_factor`.
+- For naive local timestamps across a DST fall-back, rows in the repeated hour become NaT and are flagged `bad` (existing behaviour); that hour is *not* additionally reported as missing.
+
 ## How does rule ordering work?
 
 Rules run in definition order. Each row starts as `good`; later rules can escalate quality to `sus` or `bad`, and triggered rule names are appended to `quality_reasons`.
@@ -195,6 +259,10 @@ Use `zscore` for roughly normal data, `mad` when the baseline has spikes, and `i
 ### How do I suppress short flat periods?
 
 Pass `min_duration` on `FlatlineRule` (e.g. `min_duration: 30min`) so short flat runs are not flagged.
+
+### Why does a tag that stopped reporting show 100% good?
+
+Because no rows were returned, there is nothing for `NullRule` (or any value rule) to flag. Enable [missing-timestamp detection](#gaprule-missing-timestamps) with `window_start` / `window_end` (and usually `tail_grace`) so the absent rows are inserted and flagged `bad`.
 
 ## Next Steps
 

@@ -14,7 +14,7 @@ This page provides structured context for AI coding agents (GitHub Copilot, Curs
 **timeseries-qc** is a Python library for quality control of time series data from SCADA, DCS, IoT, and historian systems.
 
 **PyPI:** `pip install timeseries-qc`  
-**Version:** 0.5.0 (August 2026)  
+**Version:** 0.6.0 (December 2026)  
 **License:** MIT  
 **GitHub:** https://github.com/nagusubra/timeseries-qc
 
@@ -462,18 +462,23 @@ When generating code using timeseries-qc, verify:
 - [ ] DataFrame has required columns: timestamp, value (and tag_name for multi-tag)
 - [ ] Rule parameters are valid (e.g., `window` is time string like "1h")
 - [ ] Quality levels are "good", "sus", or "bad" (not "suspect" or other variants)
-- [ ] YAML check names are: null, flatline, range, delta, outlier
+- [ ] YAML check names are: null, flatline, range, delta, outlier, gap
 - [ ] External quality mode is "exclusive", "combined", or "none"
+- [ ] Historian data where outages return *fewer rows*: enable gap detection (`window_start`/`window_end`/`tail_grace`) — `NullRule` cannot see absent rows
 
 ---
 
 ## Version-Specific Features
 
-### v0.5.0 (Current)
+### v0.6.0 (Current)
+- Missing-timestamp detection: `GapRule` / YAML `check: gap` / `check()` args `expected_interval`, `gap_factor`, `window_start`, `window_end`, `tail_grace`, `now`, `expected_tags`
+- Inserted rows: value NaN, quality `bad`, reason `"missing timestamp"`, `missing_timestamp=True`
+- `summary()` adds `expected_interval`, `expected_rows`, `n_missing_ts`, `pct_missing_ts`, `first_ts`, `last_ts` when enabled
+
+### v0.5.0
 - Removed dead code (`_VALID_LEVELS`, unused `**kwargs`, redundant import)
 - Restored `data/` directory for generated example datasets (git-ignored)
 - Example notebooks fixed to work end-to-end (solar farm, oilfield)
-- Full 0.5.0 release (see changelog)
 
 ### v0.4.2
 - Flatline reasons include value: `"flatline @ 45.2000"`

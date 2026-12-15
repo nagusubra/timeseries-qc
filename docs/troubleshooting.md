@@ -44,6 +44,14 @@ Ensure your DataFrame has a column named `tag_name` (or `sensor`, `point_id`, `n
 
 This could mean no rules are being applied. Check your YAML configuration or programmatic rules. Default rules are only applied when no YAML file is provided and no explicit rule list is given.
 
+If you know data is missing but everything is still `good`, the source probably returned *fewer rows* rather than NaN rows. Enable gap detection: `tsqc.check(df, window_start=..., window_end=..., tail_grace="2h")`. See [GapRule](rules.md#gaprule-missing-timestamps).
+
+### Many "missing timestamp" rows right after a check
+
+- Check that `expected_interval` matches the source rate; leave it unset to infer the median step per tag.
+- Use `tail_grace` to allow for ingestion latency at the end of the window.
+- If the tag reports by exception (only on change), gap detection doesn't fit it. Exclude it with a large `gap_factor` in a tag rule.
+
 ## YAML Configuration
 
 ### YAML file not found

@@ -26,6 +26,7 @@ tsqc/
   rules/
     base.py           # Abstract Rule base class
     builtins.py       # NullRule, FlatlineRule, DeltaRule, RangeRule, OutlierRule, CustomRule
+    gap.py            # GapRule — missing-timestamp (completeness) detection
 
   time_health/
     checker.py        # Timestamp validation (gaps, duplicates, drift, DST)
@@ -44,7 +45,8 @@ Input DataFrame → validation/UTC normalize → rule resolution → per-tag vec
 3. **Rule Resolution**: Rules come from YAML file, programmatic list, or auto-configured defaults
 4. **Per-Tag Processing**: Each tag's data is sorted by time, rules are applied vectorized
 5. **Quality Assignment**: Each row gets quality (good/sus/bad) and quality_reasons columns
-6. **QCResult**: Returned with the annotated DataFrame and downstream methods
+6. **Align to expected grid** (opt-in): If gap detection is enabled, each tag's real timestamps are compared against its expected grid, and one flagged placeholder row is spliced in per missing timestamp
+7. **QCResult**: Returned with the annotated DataFrame and downstream methods
 
 ## Why were these design decisions made?
 
@@ -69,6 +71,10 @@ When multiple rules fire for the same row, the worst classification wins. This e
 ### Offline-First
 
 The HTML report export embeds all JavaScript and styling, making it viewable without internet access.
+
+### Missing Timestamps as an Align-to-Grid Stage
+
+A rule maps a value Series to a same-index boolean mask, so it can only flag rows that exist. Absent rows — how historians report outages — needed a different shape. Two options were considered: (a) a pre/post "align to expected grid" stage inside `check()`, or (b) a new rule type that may add rows. We chose **(a)**. `GapRule` is a declarative carrier of settings, so it can be configured per tag in Python or YAML. `check()` calls `GapRule.find_missing()` after the value rules have run on the real rows, then splices the placeholder rows into the output. This keeps every existing rule contract intact: value rules never see synthetic NaN rows, real-row verdicts are identical with or without gap detection, and the feature is strictly opt-in. Inserted rows are marked by a boolean `missing_timestamp` column. RLE segmentation (`issue_summary()`, `plot()`) breaks runs on that flag, so an outage is always its own segment, and `check_timestamps()` ignores the inserted rows.
 
 ## FAQ
 

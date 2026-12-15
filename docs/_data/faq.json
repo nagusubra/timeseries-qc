@@ -49,7 +49,11 @@
   },
   {
     "question": "How do I detect timestamp gaps?",
-    "answer": "Use result.checktimestamps() which identifies gaps where the time difference exceeds twice the expected frequency."
+    "answer": "There are two tools: - result.checktimestamps() reports gaps (time difference above twice the expected frequency) as a diagnostic table. - Gap detection in tsqc.check() flags missing timestamps as quality rows: tsqc.check(df, windowstart=..., windowend=..., tailgrace=\"2h\"). These rows count in summary() and issuesummary() and appear in plot(), so outage alerts fire. It also catches leading and trailing gaps and tags that returned zero rows. See GapRule."
+  },
+  {
+    "question": "Why does `NullRule` report 100% good when my historian had an outage?",
+    "answer": "Many historians return fewer rows during an outage instead of NaN rows. NullRule can only flag rows that exist, so enable gap detection (above) to see absent rows."
   },
   {
     "question": "How do I detect duplicate timestamps?",

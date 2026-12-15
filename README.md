@@ -64,7 +64,8 @@ A simple, easy-to-digest timeseries data quality check. Catch issues in your pro
 ## Features
 
 - **External quality column** — ingest a pre-existing historian/SCADA quality column and use it exclusively or merge it with internal rules (`exclusive`, `combined`, `none` modes)
-- **Five built-in rules** cover ≥90% of real-world bad data: `NullRule`, `FlatlineRule`, `DeltaRule`, `RangeRule`, `OutlierRule`
+- **Five built-in value rules** cover ≥90% of real-world bad data: `NullRule`, `FlatlineRule`, `DeltaRule`, `RangeRule`, `OutlierRule`
+- **Missing-timestamp detection** (`GapRule`, opt-in) — historian outages that return *fewer rows* instead of NaN rows are flagged as `bad` placeholder rows: `tsqc.check(df, window_start=..., window_end=..., tail_grace="2h")`
 - **Timeline chart** (`result.plot()`) — Plotly Gantt-style, one row per tag, Green/Yellow/Red, hover tooltips
 - **YAML config** — non-coders set thresholds in a text file, no Python required
 - **Timestamp health** (`result.check_timestamps()`) — detects gaps, duplicates, non-monotonic, freq drift, DST ambiguity
@@ -194,11 +195,12 @@ result = tsqc.check(
 
 ---
 
-## Known Limitations (v0.5.0)
+## Known Limitations (v0.6.0)
 
 1. **Pandas only.** PySpark and Polars support are deferred.
 2. **No YAML override of default rules.** Tag-specific rules add to, not replace, default rules.
 3. **Visualization requires Plotly ≥ 5.0.** Matplotlib output not supported.
+4. **Absent rows are only detected when gap detection is enabled.** `NullRule` flags NaN values in rows that exist; pass `window_start=` / `window_end=` / `tail_grace=` (or YAML `check: gap`) to flag historian outages that return fewer rows.
 
 ---
 

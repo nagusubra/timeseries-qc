@@ -21,10 +21,13 @@ pytest tests/
 
 ## Adding a New Rule
 
-1. Create a class in `tsqc/rules/` that extends `Rule`
-2. Implement `apply(tag_df: pd.DataFrame) -> RuleResult`
-3. Register in `tsqc/rules/__init__.py`
-4. Add tests in `tests/test_rules.py`
+1. Subclass `Rule` in `tsqc/rules/builtins.py`
+2. Set `name` and implement `check(series: pd.Series) -> pd.Series[bool]` (same index, `True` = flagged; must tolerate NaN)
+3. Export from `tsqc/rules/__init__.py` and `tsqc/__init__.py`
+4. Add a `check: <name>` handler in `tsqc/config/yaml_parser.py`
+5. Add tests in `tests/test_rules.py`
+
+Rules must not add or drop rows. The one exception is `GapRule` (`tsqc/rules/gap.py`), which works through the "align to expected grid" stage in `tsqc.check()`. See [Architecture](architecture.md).
 
 ## Code Style
 

@@ -78,6 +78,10 @@ You get an empty DataFrame, not `None`.
 
 A gap is flagged when the time difference exceeds 2× the expected frequency.
 
+### How does this differ from gap detection in `tsqc.check()`?
+
+`check_timestamps()` is a diagnostic report. It doesn't change quality flags, and it only sees gaps *between* existing samples. Gap detection in `tsqc.check()` (`GapRule`, opt-in via `window_start=` / `window_end=` / `tail_grace=` / `expected_interval=`) inserts a `bad` row per missing expected timestamp, including leading and trailing gaps and tags with zero rows. It uses `gap_factor` (default 1.5) instead of 2×. Inserted rows are excluded from `check_timestamps()`, so the same outage isn't reported twice as a duplicate or drift. See [GapRule](rules.md#gaprule-missing-timestamps).
+
 ### Can I set frequency explicitly?
 
 Yes. Pass `expected_freq` (e.g. `"1h"`) instead of relying on auto-inference.

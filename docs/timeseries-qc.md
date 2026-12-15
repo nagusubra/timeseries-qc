@@ -5,7 +5,7 @@ description: Skill file for AI coding agents to use the timeseries-qc library fo
 
 # timeseries-qc — AI Agent Skill File
 
-Quick reference for AI coding agents to correctly use the [timeseries-qc](https://pypi.org/project/timeseries-qc/) library (v0.5.0).
+Quick reference for AI coding agents to correctly use the [timeseries-qc](https://pypi.org/project/timeseries-qc/) library (v0.6.0).
 
 **Library purpose:** Classify time series data rows as `good` / `sus` / `bad` using business rules, with a multi-tag horizontal timeline chart.
 
@@ -211,6 +211,7 @@ result.plot().show()
 4. **Tag rules override misconception** — Tag rules add to defaults. Both fire, worst wins.
 5. **`assume_tz` ignored when data already has tz** — A warning is issued but no error; the existing timezone is used.
 6. **YAML typos** — Misspelled keys (`default_ruls`, `chek`, `windo`) are caught by batch validation with fuzzy-match suggestions.
+7. **Absent rows are invisible to NullRule** ? historians report outages as *fewer rows*. Enable missing-timestamp detection: `tsqc.check(df, window_start=..., window_end=..., tail_grace="2h", expected_interval="infer")` or YAML `check: gap`. Inserted rows: value NaN, `bad`, reason `"missing timestamp"`, `missing_timestamp=True`.
 
 ## Links
 
