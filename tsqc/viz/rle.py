@@ -17,6 +17,7 @@ def encode_quality_runs(
     tag_col: str | None = "tag_name",
     quality_col: str = "quality",
     reasons_col: str | None = None,
+    missing_col: str | None = None,
 ) -> pd.DataFrame:
     """Convert a row-per-observation DataFrame into a segment-per-run DataFrame.
 
@@ -31,19 +32,27 @@ def encode_quality_runs(
         reasons_col: Name of the column containing pipe-delimited rule names
             (e.g. "quality_reasons"). If provided, each segment will include
             a "reasons" column with the union of all distinct rule names.
+        missing_col: Name of the boolean gap-detection column. If provided,
+            runs also break where it changes, so missing-timestamp runs are
+            never merged with adjacent real rows, and each segment gets a
+            boolean "missing" column.
 
     Returns:
         DataFrame with columns:
             tag_name, quality, start, end, duration_seconds, n_rows
             (+ "reasons" if reasons_col is provided and present in df)
+            (+ "missing" if missing_col is provided and present in df)
 
         *end* of a segment is the start of the next segment, or
         last_timestamp + median_interval for the final segment of each tag.
     """
     _has_reasons = reasons_col is not None and reasons_col in df.columns
+    _has_missing = missing_col is not None and missing_col in df.columns
     _cols = ["tag_name", "quality", "start", "end", "duration_seconds", "n_rows"]
     if _has_reasons:
         _cols.append("reasons")
+    if _has_missing:
+        _cols.append("missing")
 
     if df.empty:
         return pd.DataFrame(columns=_cols)
@@ -62,6 +71,7 @@ def encode_quality_runs(
         group = group.sort_values(time_col)
         timestamps = group[time_col].to_numpy()
         qualities = group[quality_col].to_numpy(dtype=object)
+        missing_arr = group[missing_col].to_numpy(dtype=bool) if _has_missing else None
 
         # Compute median interval for the final-segment end time
         if len(timestamps) > 1:
@@ -77,6 +87,8 @@ def encode_quality_runs(
         change = np.empty(n, dtype=bool)
         change[0] = True
         change[1:] = qualities[1:] != qualities[:-1]
+        if missing_arr is not None:
+            change[1:] |= missing_arr[1:] != missing_arr[:-1]
         run_starts = np.flatnonzero(change)
         run_starts = np.append(run_starts, n)  # sentinel
 
@@ -120,6 +132,9 @@ def encode_quality_runs(
                                 unique_reasons.add(token)
                 seg["reasons"] = ", ".join(sorted(unique_reasons))
 
+            if missing_arr is not None:
+                seg["missing"] = bool(missing_arr[s_idx])
+
             segments.append(seg)
 
     result = pd.DataFrame(segments)
@@ -150,6 +165,7 @@ def _coalesce_tiny_segments(
                 and cur["duration_seconds"] < min_seconds
                 and rows[i + 1]["tag_name"] == cur["tag_name"]
                 and rows[i + 1]["quality"] == cur["quality"]
+                and rows[i + 1].get("missing", False) == cur.get("missing", False)
             ):
                 nxt = rows[i + 1]
                 cur = {

@@ -17,8 +17,9 @@ from tsqc.rules.builtins import (
     OutlierRule,
     RangeRule,
 )
+from tsqc.rules.gap import GapRule
 
-_KNOWN_CHECKS = {"null", "flatline", "delta", "range", "outlier"}
+_KNOWN_CHECKS = {"null", "flatline", "delta", "range", "outlier", "gap"}
 _VALID_QUALITY_LEVELS = {"good", "sus", "bad"}
 _ALLOWED_TOP_LEVEL_KEYS = {"default_rules", "tag_rules", "quality_map"}
 _KNOWN_CHECK_PARAMS: dict[str, set[str]] = {
@@ -27,7 +28,13 @@ _KNOWN_CHECK_PARAMS: dict[str, set[str]] = {
     "delta": {"check", "min_delta", "max_delta", "level"},
     "range": {"check", "min", "max", "level"},
     "outlier": {"check", "method", "threshold", "window", "min_periods", "level"},
+    "gap": {
+        "check", "expected_interval", "gap_factor", "tail_grace",
+        "window_start", "window_end", "default_interval", "level",
+    },
 }
+# Checks whose level defaults to "bad" (all others default to "sus").
+_BAD_BY_DEFAULT = {"null", "range", "gap"}
 _RULE_REQUIRED_PARAMS: dict[str, set[str]] = {
     "flatline": {"window"},
 }
@@ -132,7 +139,7 @@ def _validate_rule_spec(spec: Any, context: str) -> list[str]:
         return errors  # can't validate params without known check
 
     # --- level ---
-    level = spec.get("level", "bad" if check_name in ("null", "range") else "sus")
+    level = spec.get("level", "bad" if check_name in _BAD_BY_DEFAULT else "sus")
     if level not in ("sus", "bad"):
         errors.append(
             f"{context}: 'level' must be 'sus' or 'bad', got {level!r}."
@@ -202,7 +209,7 @@ def _build_rule(spec: dict[str, Any], context: str) -> Rule:
             f"  Example: {{check: flatline, window: 1h, min_delta: 0.001, level: sus}}"
         )
 
-    level = spec.get("level", "bad" if check_name in ("null", "range") else "sus")
+    level = spec.get("level", "bad" if check_name in _BAD_BY_DEFAULT else "sus")
     if level not in ("sus", "bad"):
         raise ValueError(
             f"{context}: 'level' must be 'sus' or 'bad', got {level!r}."
@@ -210,6 +217,20 @@ def _build_rule(spec: dict[str, Any], context: str) -> Rule:
 
     if check_name == "null":
         return NullRule(level=level)
+
+    if check_name == "gap":
+        try:
+            kwargs = {
+                key: str(spec[key]) if key != "gap_factor" else float(spec[key])
+                for key in _KNOWN_CHECK_PARAMS["gap"] - {"check", "level"}
+                if spec.get(key) is not None
+            }
+            return GapRule(level=level, **kwargs)  # type: ignore[arg-type]
+        except ValueError as exc:
+            raise ValueError(
+                f"{context}: {exc}\n"
+                f"  Example: {{check: gap, expected_interval: 1min, tail_grace: 2h, level: bad}}"
+            ) from exc
 
     if check_name == "flatline":
         window = spec.get("window")
