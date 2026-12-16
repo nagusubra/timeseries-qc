@@ -196,6 +196,27 @@ Call `result.check_timestamps()` to detect gaps, duplicates, non-monotonic times
 result.check_timestamps()
 ```
 
+`check_timestamps()` only reports. It does not change quality flags.
+
+## How do I detect missing rows (historian outages)?
+
+Many historians return *fewer rows* during an outage instead of NaN rows, so `NullRule` has nothing to flag. Gap detection is opt-in: pass any of the completeness arguments and tsqc inserts one `bad` row (reason `missing timestamp`) per missing expected timestamp.
+
+```python
+result = tsqc.check(
+    df,
+    assume_tz="UTC",
+    expected_interval="infer",          # or "1min"; infer = median step per tag
+    window_start="2026-03-01 00:00",    # catches leading gaps
+    window_end="2026-03-02 15:00",      # catches trailing gaps
+    tail_grace="2h",                    # allow for ingestion latency
+    expected_tags=["TAG-A", "TAG-B"],   # flag tags that returned zero rows
+)
+result.summary()[["tag_name", "expected_rows", "n_missing_ts", "pct_missing_ts", "last_ts"]]
+```
+
+Real rows are never changed or dropped, and rules only score real rows. See [GapRule](rules.md#gaprule-missing-timestamps) for all options and YAML `check: gap`.
+
 ## How do I generate reports?
 
 Call `result.export_report("quality_report.html")` for a self-contained HTML report with the timeline chart, summary tables, and timestamp health.
