@@ -217,3 +217,30 @@ class TestSummary:
         summary = result.summary()
         pct_bad_values = list(summary["pct_bad"])
         assert pct_bad_values == sorted(pct_bad_values, reverse=True)
+
+
+class TestDuplicateIndexLabels:
+    """pd.concat of per-tag frames without ignore_index gives duplicate labels."""
+
+    def _frames(self):
+        ts = pd.date_range("2026-01-01", periods=60, freq="1min", tz="UTC")
+        a = pd.DataFrame({"timestamp": ts, "tag_name": "A", "value": np.arange(60.0)})
+        b = a.assign(tag_name="B").drop(index=range(20, 30))
+        b.loc[5, "value"] = np.nan
+        return a, b
+
+    def test_labels_preserved_and_results_match(self):
+        a, b = self._frames()
+        dup = pd.concat([a, b, a.iloc[::10]])  # re-sent rows: duplicate labels within tag A
+        assert not dup.index.is_unique
+        r = tsqc.check(dup, rules=[NullRule()])
+        ref = tsqc.check(dup.reset_index(drop=True), rules=[NullRule()])
+        assert r.df.index.equals(dup.index)
+        pd.testing.assert_frame_equal(r.df.reset_index(drop=True), ref.df)
+        assert r.summary().set_index("tag_name").loc["B", "n_bad"] == 1
+
+    def test_with_gap_detection(self):
+        a, b = self._frames()
+        r = tsqc.check(pd.concat([a, b, a.iloc[::10]]), rules=[NullRule()], expected_interval="1min")
+        assert r.df.index.is_unique
+        assert r.summary().set_index("tag_name")["n_missing_ts"].to_dict() == {"A": 0, "B": 10}

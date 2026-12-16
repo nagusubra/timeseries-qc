@@ -11,6 +11,7 @@ import pandas as pd
 
 from tsqc.rules.base import Rule
 from tsqc.rules.builtins import DeltaRule, FlatlineRule, NullRule
+from tsqc.rules.gap import GapRule
 
 if TYPE_CHECKING:
     from tsqc.result import QCResult
@@ -228,6 +229,183 @@ def _merge_external_internal(
 
 
 # --------------------------------------------------------------------------- #
+#  Missing-timestamp (gap) alignment stage
+# --------------------------------------------------------------------------- #
+
+_MISSING_COL = "missing_timestamp"
+_LOW_COMPLETENESS = 0.5  # warn when a tag has < 50 % of its expected rows
+
+
+def _to_ns(times) -> np.ndarray:
+    """UTC epoch-nanoseconds for a tz-aware Series/Index (unit-agnostic)."""
+    idx = pd.DatetimeIndex(times).tz_convert("UTC").tz_localize(None)
+    return idx.to_numpy().astype("datetime64[ns]").astype(np.int64)
+
+
+def _collect_missing(
+    gap_rule: GapRule,
+    tag,
+    real_times: pd.Series,
+    real_pos: np.ndarray,
+    tag_pos: np.ndarray,
+    display_tz: str,
+    inserted: list[dict],
+    completeness: dict,
+    absent_slot: int | None = None,
+    covered_times: pd.Series | None = None,
+    n_unplaced: int = 0,
+) -> None:
+    """Find one tag's missing timestamps and record where to splice them in.
+
+    *real_times* are the tag's non-NaT UTC timestamps in time order and
+    *real_pos* their row positions in the caller's original order. Each
+    missing row is placed right after the latest real row preceding it
+    (leading gaps go before the tag's first row; absent tags go at the end).
+    *covered_times* are extra instants treated as present (rows whose
+    wall-clock time was DST-ambiguous and became NaT), so they are not
+    reported twice.
+    """
+    probe = real_times
+    if covered_times is not None and len(covered_times):
+        probe = pd.concat([real_times, covered_times], ignore_index=True)
+    res = gap_rule.find_missing(probe, tz=display_tz)
+    real_ns = _to_ns(real_times)
+    miss_ns = _to_ns(res.missing)
+
+    # Real rows inside the user's window (not the grace cut-off): data that
+    # arrived during the grace period still counts as received.
+    in_window = np.unique(real_ns)
+    if res.check_start is not None:
+        in_window = in_window[in_window >= res.check_start.value]
+    if res.window_end is not None:
+        in_window = in_window[in_window <= res.window_end.value]
+
+    completeness[tag] = {
+        "expected_interval": res.interval,
+        "interval_inferred": res.interval_inferred,
+        "check_start": res.check_start,
+        "check_end": res.check_end,
+        # Rows whose timestamp became NaT (DST fold) are present, just unplaceable.
+        "n_real_in_window": int(in_window.size) + n_unplaced,
+        "n_missing": int(miss_ns.size),
+    }
+    if miss_ns.size == 0:
+        return
+
+    prev = np.searchsorted(real_ns, miss_ns, side="left") - 1
+    if absent_slot is not None:
+        k1 = np.full(miss_ns.size, absent_slot, dtype=np.int64)
+        k2 = np.zeros(miss_ns.size, dtype=np.int64)
+    else:
+        first = int(tag_pos.min())
+        has_prev = prev >= 0
+        k1 = np.where(has_prev, real_pos[np.maximum(prev, 0)] if real_pos.size else first, first)
+        k2 = np.where(has_prev, 1, -1).astype(np.int64)
+
+    inserted.append(
+        {
+            "tag": tag,
+            "times": res.missing,
+            "ns": miss_ns,
+            "level": gap_rule.level,
+            "reason": gap_rule.name,
+            "k1": k1.astype(np.int64),
+            "k2": k2,
+        }
+    )
+
+
+def _ambiguous_candidates(
+    raw_times: pd.Series | None, nat_idx: pd.Index, tz: str
+) -> pd.Series | None:
+    """Both possible UTC instants of naive rows that became NaT (DST fold)."""
+    if raw_times is None or len(nat_idx) == 0:
+        return None
+    raw = pd.to_datetime(raw_times.loc[nat_idx]).dropna()
+    if raw.empty or raw.dt.tz is not None:
+        return None
+    n = len(raw)
+    parts = [
+        raw.dt.tz_localize(tz, ambiguous=np.full(n, flag), nonexistent="NaT")
+        for flag in (True, False)
+    ]
+    return pd.concat(parts, ignore_index=True).dropna().dt.tz_convert("UTC")
+
+
+def _splice_missing_rows(
+    out: pd.DataFrame,
+    inserted: list[dict],
+    *,
+    time_col: str,
+    tag_col: str | None,
+    quality_col: str,
+    reasons_col: str,
+    missing_col: str,
+) -> pd.DataFrame:
+    """Insert placeholder rows (value NaN) without touching real rows.
+
+    Real rows keep their labels and relative order. Inserted rows get new
+    integer labels continuing after the largest existing label; a
+    non-integer index is replaced by a fresh RangeIndex.
+    """
+    n = len(out)
+    idx = out.index
+    if n and (isinstance(idx, pd.MultiIndex) or not pd.api.types.is_integer_dtype(idx.dtype)):
+        out = out.reset_index(drop=True)
+        idx = out.index
+    start = int(idx.max()) + 1 if n else 0
+    m = sum(int(d["ns"].size) for d in inserted)
+    new_labels = np.arange(start, start + m, dtype=np.int64)
+
+    k1 = np.concatenate([np.arange(n, dtype=np.int64)] + [d["k1"] for d in inserted])
+    k2 = np.concatenate([np.zeros(n, dtype=np.int64)] + [d["k2"] for d in inserted])
+    k3 = np.concatenate([np.zeros(n, dtype=np.int64)] + [d["ns"] for d in inserted])
+    order = np.lexsort((k3, k2, k1))
+
+    labels = np.concatenate([idx.to_numpy(dtype=np.int64), new_labels])[order]
+    combined = out.reindex(labels)
+
+    ins_cols: dict[str, object] = {
+        time_col: pd.to_datetime(np.concatenate([d["ns"] for d in inserted]), unit="ns", utc=True),
+        quality_col: np.concatenate([np.full(d["ns"].size, d["level"], dtype=object) for d in inserted]),
+        reasons_col: np.concatenate([np.full(d["ns"].size, d["reason"], dtype=object) for d in inserted]),
+    }
+    if tag_col is not None and tag_col in combined.columns:
+        ins_cols[tag_col] = np.concatenate(
+            [np.full(d["ns"].size, d["tag"], dtype=object) for d in inserted]
+        )
+
+    pos = np.flatnonzero(order >= n)
+    src = order[pos] - n
+    for col, values in ins_cols.items():
+        taken = values[src]  # type: ignore[index]
+        if n == 0:
+            # every row is inserted: replace the whole column (no partial setitem)
+            combined[col] = np.asarray(taken) if col != time_col else taken
+        else:
+            combined.iloc[pos, combined.columns.get_loc(col)] = taken
+    is_missing = np.zeros(len(combined), dtype=bool)
+    is_missing[pos] = True
+    combined[missing_col] = is_missing
+    return combined
+
+
+def _warn_low_completeness(completeness: dict) -> None:
+    low = []
+    for tag, s in completeness.items():
+        expected = s["n_real_in_window"] + s["n_missing"]
+        if expected and s["n_real_in_window"] < _LOW_COMPLETENESS * expected:
+            low.append(f"{tag} ({s['n_real_in_window']}/{expected} rows)")
+    if low:
+        _warnings.warn(
+            f"{len(low)} tag(s) returned less than {_LOW_COMPLETENESS:.0%} of their expected "
+            f"rows; missing timestamps were flagged: {', '.join(low)}",
+            UserWarning,
+            stacklevel=3,
+        )
+
+
+# --------------------------------------------------------------------------- #
 #  Public check() function
 # --------------------------------------------------------------------------- #
 
@@ -245,6 +423,13 @@ def check(
     external_quality_col: str | None = None,
     quality_mode: str = "combined",
     quality_map: dict | None = None,
+    expected_interval: str | pd.Timedelta | None = None,
+    gap_factor: float | None = None,
+    tail_grace: str | pd.Timedelta | None = None,
+    window_start: str | pd.Timestamp | None = None,
+    window_end: str | pd.Timestamp | None = None,
+    now: str | pd.Timestamp | None = None,
+    expected_tags: list[str] | None = None,
 ) -> "QCResult":
     """Run quality checks on a timeseries DataFrame.
 
@@ -270,6 +455,27 @@ def check(
         quality_map: Dict mapping raw external quality values to tsqc levels, e.g.
             {0: "good", 1: "sus", 2: "bad", 3: "bad", 4: "bad"}. Alternative to
             defining the map in a YAML rules file. YAML takes precedence if both given.
+        expected_interval: Missing-timestamp (gap) detection: expected sampling
+            interval, e.g. "1min", or "infer" to use each tag's median step.
+        gap_factor: A step larger than ``gap_factor * interval`` is a gap. Default 1.5.
+        tail_grace: Ingestion-latency allowance; expected timestamps later than
+            ``min(window_end, now) - tail_grace`` are not flagged. Default 0.
+        window_start: Start of the queried window (inclusive); enables
+            leading-gap detection. Naive values use the data's timezone.
+        window_end: End of the queried window (inclusive); enables
+            trailing-gap detection (tag stopped reporting).
+        now: Override "current time" used with *tail_grace* (deterministic runs).
+        expected_tags: Tags that must be present. A listed tag with zero rows
+            is checked over the whole window instead of being silently absent.
+
+            Passing any of *expected_interval*, *gap_factor*, *tail_grace*,
+            *window_start*, *window_end* or *expected_tags* enables gap
+            detection for every tag (an implicit ``GapRule``, level "bad").
+            A ``GapRule`` in *rules* / YAML (``check: gap``) enables it for the
+            tags it applies to; its own settings take precedence over these
+            arguments. Gap detection inserts one row per missing expected
+            timestamp (value NaN, reason "missing timestamp") and adds a
+            boolean ``missing_timestamp`` column; real rows are never changed.
 
     Returns:
         QCResult wrapping the annotated DataFrame.
@@ -277,9 +483,42 @@ def check(
     Raises:
         ValueError: Missing columns, unparseable timestamps, tz-naive without assume_tz,
                     invalid assume_tz, missing YAML file, missing quality_map when required,
-                    invalid quality_mode or quality_map values.
+                    invalid quality_mode or quality_map values, invalid gap settings.
     """
     from tsqc.result import QCResult  # avoid circular import
+
+    # --- Gap (missing-timestamp) detection settings ---
+    call_gap_active = any(
+        v is not None
+        for v in (expected_interval, gap_factor, tail_grace, window_start, window_end, expected_tags)
+    )
+    if expected_tags is not None:
+        if tag_col is None:
+            raise ValueError("expected_tags requires tag_col (multi-tag mode).")
+        if isinstance(expected_tags, str):
+            expected_tags = [expected_tags]
+    # Constructing the implicit rule validates the arguments early.
+    implicit_gap = (
+        GapRule(
+            expected_interval=expected_interval,
+            gap_factor=gap_factor,
+            tail_grace=tail_grace,
+            window_start=window_start,
+            window_end=window_end,
+            now=now,
+        )
+        if call_gap_active
+        else None
+    )
+    # One "now" for every tag so results are consistent within a run.
+    gap_defaults = {
+        "expected_interval": expected_interval,
+        "gap_factor": gap_factor,
+        "tail_grace": tail_grace,
+        "window_start": window_start,
+        "window_end": window_end,
+        "now": now if now is not None else pd.Timestamp.now(tz="UTC"),
+    }
 
     # --- Validate external_quality_col & quality_mode ---
     _VALID_QUALITY_MODES = {"exclusive", "combined", "none"}
@@ -334,9 +573,18 @@ def check(
 
     # --- Work on a copy ---
     out = df.copy()
+    # Reordering below is label-based, so duplicate index labels (common after
+    # pd.concat of per-tag query results) get a temporary 0..n-1 index. The
+    # caller's labels are restored at the end when no rows were inserted.
+    duplicate_index: pd.Index | None = None
+    if not out.index.is_unique:
+        duplicate_index = out.index
+        out = out.reset_index(drop=True)
     original_row_order = out.index
 
     # --- Normalize timestamps ---
+    # Raw values are kept only to place DST-ambiguous (NaT) rows for gap detection.
+    raw_times = out[time_col] if assume_tz is not None else None
     ts_col, ambiguous_ts, display_tz = _normalize_timestamps(out[time_col], time_col, assume_tz)
     out[time_col] = ts_col
 
@@ -361,6 +609,28 @@ def check(
     # Sort once globally so each tag group is a contiguous, time-ordered slice.
     out = out.sort_values([_tag_col, time_col], kind="mergesort")
 
+    def _resolve_tag_rules(tag_name: str, tag_series: pd.Series) -> list[Rule]:
+        if yaml_rules is not None:
+            from tsqc.config.yaml_parser import get_rules_for_tag
+
+            resolved = get_rules_for_tag(yaml_rules, tag_name)
+            return resolved if resolved else _build_default_rules(tag_series)
+        if rules is not None:
+            return list(rules)
+        return _build_default_rules(tag_series)
+
+    def _gap_rule_for(tag_rules: list[Rule] | None) -> GapRule | None:
+        # The last GapRule wins (tag-specific YAML rules come after defaults).
+        candidates = [r for r in (tag_rules or []) if isinstance(r, GapRule)]
+        base = candidates[-1] if candidates else implicit_gap
+        return base.with_defaults(**gap_defaults) if base is not None else None
+
+    # Row positions in the caller's order, used to splice inserted rows in place.
+    row_positions = pd.Index(original_row_order)
+    gap_seen = False
+    inserted: list[dict] = []
+    completeness: dict = {}
+
     for tag, tag_df in out.groupby(_tag_col, sort=False):
         original_idx = tag_df.index
 
@@ -375,22 +645,30 @@ def check(
         valid_df_indexed = valid_df.set_index(time_col)
         tag_series = valid_df_indexed[value_col].astype(float)
 
-        # --- Internal rules ---
+        # Rules are resolved when internal rules run, or when an explicit rule
+        # set may carry a GapRule (gap detection runs in every quality_mode).
+        tag_rules: list[Rule] | None = None
+        if run_internal or yaml_rules is not None or rules is not None:
+            tag_rules = _resolve_tag_rules(str(tag), tag_series)
+
+        # --- Internal rules (value rules only ever see real rows) ---
         if run_internal:
-            if yaml_rules is not None:
-                from tsqc.config.yaml_parser import get_rules_for_tag
-
-                tag_rules = get_rules_for_tag(yaml_rules, str(tag))
-                if not tag_rules:
-                    tag_rules = _build_default_rules(tag_series)
-            elif rules is not None:
-                tag_rules = list(rules)
-            else:
-                tag_rules = _build_default_rules(tag_series)
-
-            internal_q, internal_r = _apply_rules_to_tag(tag_series, tag_rules)
+            assert tag_rules is not None
+            value_rules = [r for r in tag_rules if not isinstance(r, GapRule)]
+            internal_q, internal_r = _apply_rules_to_tag(tag_series, value_rules)
         else:
             internal_q = internal_r = None
+
+        # --- Missing timestamps (align to expected grid) ---
+        gap_rule = _gap_rule_for(tag_rules)
+        if gap_rule is not None:
+            gap_seen = True
+            _collect_missing(
+                gap_rule, tag, valid_df[time_col], row_positions.get_indexer(valid_idx),
+                row_positions.get_indexer(original_idx), display_tz, inserted, completeness,
+                covered_times=_ambiguous_candidates(raw_times, nat_df.index, display_tz),
+                n_unplaced=len(nat_df),
+            )
 
         # --- External quality ---
         if run_external:
@@ -427,6 +705,40 @@ def check(
         quality_parts.append(q.rename(quality_col))
         reasons_parts.append(r.rename(reasons_col))
 
+    # --- Expected tags that returned zero rows ---
+    # Single-tag mode with an empty frame is treated as one absent tag.
+    absent_candidates = [str(t) for t in expected_tags] if expected_tags is not None else []
+    if tag_col is None and len(out) == 0:
+        absent_candidates = ["default"]
+    silent_tags: list[str] = []
+    if absent_candidates:
+        present = set(out[_tag_col].astype(str).unique()) if len(out) else set()
+        for ordinal, tag in enumerate(dict.fromkeys(absent_candidates)):
+            if tag in present:
+                continue
+            tag_rules = None
+            if run_internal or yaml_rules is not None or rules is not None:
+                tag_rules = _resolve_tag_rules(tag, pd.Series(dtype=float))
+            gap_rule = _gap_rule_for(tag_rules)
+            if gap_rule is None or gap_rule.window_start is None or gap_rule.window_end is None:
+                if expected_tags is not None:
+                    silent_tags.append(tag)
+                if gap_rule is None:
+                    continue
+            gap_seen = True
+            _collect_missing(
+                gap_rule, tag, pd.Series([], dtype="datetime64[ns, UTC]"),
+                np.array([], dtype=np.intp), np.array([], dtype=np.intp), display_tz,
+                inserted, completeness, absent_slot=len(out) + ordinal,
+            )
+    if silent_tags:
+        _warnings.warn(
+            f"Expected tag(s) returned zero rows and no GapRule/window applies, so they "
+            f"cannot be flagged: {silent_tags}. Pass window_start/window_end to flag them.",
+            UserWarning,
+            stacklevel=2,
+        )
+
     # --- Handle column conflict: use temp names for output if needed ---
     _output_qc = quality_col
     _output_rc = reasons_col
@@ -434,8 +746,12 @@ def check(
         _output_qc = f"_{quality_col}_qc_temp"
         _output_rc = f"_{reasons_col}_qc_temp"
 
-    out[_output_qc] = pd.concat(quality_parts)
-    out[_output_rc] = pd.concat(reasons_parts)
+    if quality_parts:
+        out[_output_qc] = pd.concat(quality_parts)
+        out[_output_rc] = pd.concat(reasons_parts)
+    else:  # empty input
+        out[_output_qc] = pd.Series([], index=out.index, dtype=object)
+        out[_output_rc] = pd.Series([], index=out.index, dtype=object)
 
     # Drop internal tag column if we added it
     if _tag_col == "_tag_internal":
@@ -458,6 +774,29 @@ def check(
     # Restore the caller's original row order (we sorted by tag/time above).
     out = out.reindex(original_row_order)
 
+    # --- Splice in one flagged row per missing expected timestamp ---
+    missing_col: str | None = None
+    if gap_seen:
+        missing_col = _MISSING_COL
+        if missing_col in out.columns:
+            missing_col = f"qc_{_MISSING_COL}"
+            _warnings.warn(
+                f"Input column {_MISSING_COL!r} conflicts with the gap-detection output "
+                f"column. Writing it to {missing_col!r} instead.",
+                UserWarning,
+                stacklevel=2,
+            )
+        out[missing_col] = False
+        if inserted:
+            out = _splice_missing_rows(
+                out, inserted, time_col=time_col, tag_col=tag_col, quality_col=quality_col,
+                reasons_col=reasons_col, missing_col=missing_col,
+            )
+        _warn_low_completeness(completeness)
+
+    if duplicate_index is not None and len(out) == len(duplicate_index):
+        out.index = duplicate_index
+
     # Convert timestamps back to the display timezone so the user sees
     # their original local timestamps in result.df, plot(), etc.
     out[time_col] = out[time_col].dt.tz_convert(display_tz)
@@ -471,4 +810,6 @@ def check(
         reasons_col=reasons_col,
         ambiguous_timestamps=ambiguous_ts,
         display_tz=display_tz,
+        missing_col=missing_col,
+        completeness=completeness if gap_seen else None,
     )

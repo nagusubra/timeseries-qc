@@ -14,6 +14,13 @@ class NullRule(Rule):
     """Flag rows where value is NaN, None, or pd.NA.
 
     Default level: "bad"
+
+    .. note::
+        ``NullRule`` only scores rows that **exist**. It does **not** detect
+        absent rows, e.g. a historian that simply returns fewer rows when a
+        tag stops reporting. Use :class:`~tsqc.rules.gap.GapRule` (or the
+        ``expected_interval`` / ``window_start`` / ``window_end`` arguments of
+        :func:`tsqc.check`) to detect missing timestamps.
     """
 
     name = "null values"
@@ -41,6 +48,14 @@ class FlatlineRule(Rule):
         min_duration: minimum duration a continuous flat run must last
             before rows are flagged. pandas offset string or None.
             None = no filter (current behaviour). Example: "30min", "2h".
+
+    Missing timestamps: the rolling window only sees real rows, so rows
+    inserted by gap detection (see :class:`~tsqc.rules.gap.GapRule`) never
+    affect the result. A gap of at least *window* breaks a flat run (the
+    first row after it has no history); a shorter gap is bridged by the
+    window and its duration counts toward *min_duration*. In
+    ``issue_summary()`` / ``plot()`` a missing-timestamp segment always
+    separates the flat runs on either side.
     """
 
     name = "flatline"

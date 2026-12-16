@@ -4,6 +4,10 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # Only bump a requirement when the new release falls outside the current range.
+    # Keeps library floors (pandas>=1.5) and avoids a Dependabot crash on
+    # mkdocs-material[imaging]>=x,<10 ("Expected content to change").
+    versioning-strategy: increase-if-necessary
     groups:
       dev-dependencies:
         patterns:
@@ -17,6 +21,10 @@ updates:
           - "pandas"
           - "plotly"
           - "pyyaml"
+      # docs-requirements.txt: one PR for all MkDocs packages instead of one per bump
+      docs-dependencies:
+        patterns:
+          - "mkdocs*"
 
   - package-ecosystem: "github-actions"
     directory: "/"

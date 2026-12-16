@@ -28,6 +28,8 @@ class QCResult:
         reasons_col: str = "quality_reasons",
         ambiguous_timestamps: list[pd.Timestamp] | None = None,
         display_tz: str = "UTC",
+        missing_col: str | None = None,
+        completeness: dict | None = None,
     ) -> None:
         self._df = df
         self.time_col = time_col
@@ -37,6 +39,8 @@ class QCResult:
         self.reasons_col = reasons_col
         self.ambiguous_timestamps: list[pd.Timestamp] = ambiguous_timestamps or []
         self._display_tz = display_tz
+        self.missing_col = missing_col
+        self._completeness: dict = completeness or {}
         self._rle_cache: pd.DataFrame | None = None
 
     @property
@@ -45,8 +49,17 @@ class QCResult:
         return self._display_tz
 
     @property
+    def gap_detection(self) -> bool:
+        """True when missing-timestamp (gap) detection ran for this result."""
+        return self.missing_col is not None and self.missing_col in self._df.columns
+
+    @property
     def df(self) -> pd.DataFrame:
-        """The annotated DataFrame (original columns + quality + quality_reasons)."""
+        """The annotated DataFrame (original columns + quality + quality_reasons).
+
+        With gap detection enabled it also holds one inserted row per missing
+        expected timestamp (value NaN) and a boolean ``missing_timestamp`` column.
+        """
         return self._df
 
     # ------------------------------------------------------------------ #
@@ -56,8 +69,18 @@ class QCResult:
     def summary(self) -> pd.DataFrame:
         """Return per-tag quality summary sorted by pct_bad descending.
 
-        Columns: tag_name, total_rows, pct_good, pct_sus, pct_bad,
-                 n_good, n_sus, n_bad
+        Columns: tag_name, total_rows, n_good, n_sus, n_bad,
+                 pct_good, pct_sus, pct_bad
+
+        With gap detection enabled, these columns are appended:
+            expected_interval: interval used (given or inferred) per tag
+            expected_rows    : distinct real timestamps inside
+                                [window_start, window_end] (bounds optional)
+                                + missing timestamps
+            n_missing_ts     : inserted rows (missing expected timestamps)
+            pct_missing_ts   : 100 * n_missing_ts / expected_rows
+            first_ts, last_ts: first / last *real* timestamp (NaT if none)
+        ``total_rows`` and the pct_* columns include the inserted rows.
         """
         df = self._df
 
@@ -66,27 +89,51 @@ class QCResult:
         else:
             groups = [("default", df)]
 
+        gap = self.gap_detection
         records = []
         for tag, group in groups:
             total = len(group)
             n_good = (group[self.quality_col] == "good").sum()
             n_sus = (group[self.quality_col] == "sus").sum()
             n_bad = (group[self.quality_col] == "bad").sum()
-            records.append(
-                {
-                    "tag_name": tag,
-                    "total_rows": total,
-                    "n_good": int(n_good),
-                    "n_sus": int(n_sus),
-                    "n_bad": int(n_bad),
-                    "pct_good": round(100 * n_good / total, 2) if total else 0.0,
-                    "pct_sus": round(100 * n_sus / total, 2) if total else 0.0,
-                    "pct_bad": round(100 * n_bad / total, 2) if total else 0.0,
-                }
-            )
+            record = {
+                "tag_name": tag,
+                "total_rows": total,
+                "n_good": int(n_good),
+                "n_sus": int(n_sus),
+                "n_bad": int(n_bad),
+                "pct_good": round(100 * n_good / total, 2) if total else 0.0,
+                "pct_sus": round(100 * n_sus / total, 2) if total else 0.0,
+                "pct_bad": round(100 * n_bad / total, 2) if total else 0.0,
+            }
+            if gap:
+                record.update(self._completeness_record(tag, group))
+            records.append(record)
 
         summary_df = pd.DataFrame(records)
+        if summary_df.empty:
+            return summary_df
         return summary_df.sort_values("pct_bad", ascending=False).reset_index(drop=True)
+
+    def _completeness_record(self, tag, group: pd.DataFrame) -> dict:
+        missing = group[self.missing_col].to_numpy(dtype=bool)
+        real_ts = group.loc[~missing, self.time_col].dropna()
+        n_missing = int(missing.sum())
+        stats = self._completeness.get(tag)
+        if stats is not None:
+            # Real rows inside the checked window (incl. NaT rows) + missing rows.
+            expected = int(stats["n_real_in_window"]) + n_missing
+        else:  # gap detection did not apply to this tag
+            expected = int(group.loc[~missing, self.time_col].shape[0])
+            stats = {}
+        return {
+            "expected_interval": stats.get("expected_interval", pd.NaT),
+            "expected_rows": expected,
+            "n_missing_ts": n_missing,
+            "pct_missing_ts": round(100 * n_missing / expected, 2) if expected else 0.0,
+            "first_ts": real_ts.min() if len(real_ts) else pd.NaT,
+            "last_ts": real_ts.max() if len(real_ts) else pd.NaT,
+        }
 
     # ------------------------------------------------------------------ #
     #  plot()
@@ -99,6 +146,7 @@ class QCResult:
         end: str | None = None,
         title: str = "Data Quality Timeline",
         height: int = 400,
+        missing_color: str = "#FF0000",
     ) -> "go.Figure":
         """Return a Plotly multi-tag horizontal quality timeline figure.
 
@@ -108,6 +156,9 @@ class QCResult:
             end: ISO datetime string to clip the right edge.
             title: Chart title.
             height: Base figure height in pixels.
+            missing_color: Colour of missing-timestamp segments (gap detection),
+                drawn hatched and labelled "missing timestamp" in the legend.
+                Default red, like "bad".
 
         Returns:
             plotly.graph_objects.Figure (call .show() to display).
@@ -145,6 +196,7 @@ class QCResult:
             title=title,
             height=height,
             display_tz=self._display_tz,
+            missing_color=missing_color,
         )
 
     def _encode_runs(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -156,6 +208,7 @@ class QCResult:
             tag_col=self.tag_col,
             quality_col=self.quality_col,
             reasons_col=self.reasons_col,
+            missing_col=self.missing_col if self.gap_detection else None,
         )
 
     def _cached_runs(self) -> pd.DataFrame:
@@ -179,6 +232,9 @@ class QCResult:
         issue_type values: gap, duplicate, non_monotonic, freq_drift, dst_ambiguous
         severity values: warning, error
         Returns empty DataFrame if no issues found.
+
+        Rows inserted by gap detection are excluded, so this always describes
+        the timestamps the source actually delivered.
         """
         from tsqc.time_health.checker import check_timestamps
 

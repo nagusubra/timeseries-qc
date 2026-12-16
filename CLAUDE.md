@@ -1,6 +1,6 @@
 # timeseries-qc — AI Agent Instructions
 
-This project uses the [timeseries-qc](https://pypi.org/project/timeseries-qc/) library (v0.5.0) for time series data quality control.
+This project uses the [timeseries-qc](https://pypi.org/project/timeseries-qc/) library (v0.6.0) for time series data quality control.
 
 ## Quick Reference
 
@@ -20,7 +20,7 @@ result.plot().show()
 
 ### Key Rules
 - **YAML-first:** Configure rules in `.yaml` files via `tsqc.check(df, rules="file.yaml")` — config is batch-validated with helpful error messages listing all issues
-- **5 built-in rules:** `null`, `flatline` (window+min_delta), `delta` (min/max_delta), `range` (min/max), `outlier` (method+threshold+window)
+- **5 built-in rules:** `null`, `flatline` (window+min_delta), `delta` (min/max_delta), `range` (min/max), `outlier` (method+threshold+window); plus opt-in `gap` (missing timestamps, see Gotchas)
 - **Levels:** `bad` > `sus` > `good` — worst wins across all rules
 - **Tag rules ADD** to defaults (do not replace)
 
@@ -117,6 +117,7 @@ tag_rules:
 2. YAML `check: null` (bare, not quoted) maps to Python `None`
 3. Default columns: `timestamp`, `tag_name`, `value` — use `time_col=` etc. to customize
 4. Tag rules add to defaults, don't override
+5. Historian outages often return **fewer rows**, not NaN rows: `NullRule` cannot see them. Enable missing-timestamp detection with `tsqc.check(df, window_start=..., window_end=..., tail_grace="2h", expected_interval="infer")` (or YAML `check: gap`); inserted rows are `bad` with reason `"missing timestamp"`
 
 ### Links
 - [Docs](https://nagusubra.github.io/timeseries-qc/)

@@ -356,6 +356,12 @@ tsqc/
 
 ## Changelog
 
+### 0.6.0 — 2026-12-15
+- Missing-timestamp (completeness) detection: `GapRule`, YAML `check: gap`, and `check()` args `expected_interval`, `gap_factor`, `window_start`, `window_end`, `tail_grace`, `now`, `expected_tags`
+- Inserted rows are flagged `bad` with reason `missing timestamp`; new `missing_timestamp` column; new completeness columns in `summary()`
+- `NullRule` docs clarify that absent rows are not detected
+- Fixes: `check()` accepts duplicate index labels; `plot()`/`export_report()` handle NaT timestamps (DST spring-forward); stable `dst_ambiguous` order in `check_timestamps()`
+
 ### 0.5.0 — 2026-08-02
 - Removed dead code from the library (`_VALID_LEVELS`, unused `**kwargs`, redundant import)
 - Restored `data/` directory for generated example datasets (git-ignored)
@@ -398,7 +404,7 @@ tsqc/
 
 ## Roadmap
 
-**Short term:** ✅ Plotly chart, YAML config, HTML report, timestamp health, docs site
+**Short term:** ✅ Plotly chart, YAML config, HTML report, timestamp health, docs site, missing-timestamp detection (GapRule, v0.6.0)
 
 **Medium term:** ✅ Statistical rules (OutlierRule), custom rule templates, batch API, Parquet/Feather, CLI tool
 
@@ -450,7 +456,7 @@ Each use case has a synthetic data generator under `synthetic_data_generation/`.
 
 ---
 
-## Known Limitations (v0.5.0)
+## Known Limitations (v0.6.0)
 
 1. Pandas only (PySpark and Polars planned)
 2. No YAML override of default rules (tag rules add to defaults)

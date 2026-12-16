@@ -12,6 +12,7 @@ description: Planned features and improvements for timeseries-qc, including visu
 - [x] **HTML report** self-contained export with embedded Plotly
 - [x] **Timestamp health** gap/duplicate/drift/DST detection
 - [x] **Documentation site** MkDocs Material with SEO
+- [x] **Missing-timestamp detection** `GapRule` / completeness check for historian outages that return fewer rows (v0.6.0, [#81](https://github.com/nagusubra/timeseries-qc/issues/81), [#18](https://github.com/nagusubra/timeseries-qc/issues/18))
 
 ## Medium Term
 

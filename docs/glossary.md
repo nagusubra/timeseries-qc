@@ -8,7 +8,7 @@ og_description: A glossary of technical terms used in time series data quality c
 # Glossary
 
 !!! abstract "TL;DR"
-    Key timeseries-qc terms: quality levels (`good` / `sus` / `bad`), the five built-in rules plus custom rules, industrial concepts like SCADA and tags, and timestamp/timezone-related vocabulary used throughout the docs.
+    Key timeseries-qc terms: quality levels (`good` / `sus` / `bad`), the five built-in rules, the gap (missing timestamp) rule, plus custom rules, industrial concepts like SCADA and tags, and timestamp/timezone-related vocabulary used throughout the docs.
 
 ## Quality Levels
 
@@ -42,9 +42,13 @@ A rule that flags readings that change abruptly from the previous measurement. U
 
 A rule that detects sensors reporting constant (or near-constant) values over time, which may indicate a stuck or frozen sensor.
 
+### Gap Rule (missing timestamp)
+
+An opt-in rule (`GapRule`, YAML `check: gap`) that compares each tag's real timestamps with an *expected grid* (interval given or inferred from the median step, optionally bounded by `window_start` / `window_end`). One placeholder row (value NaN, reason `missing timestamp`) is inserted per absent expected timestamp. See [GapRule](rules.md#gaprule-missing-timestamps).
+
 ### Null Rule
 
-A rule that flags null (NaN) values in the data. Missing values are commonly encountered in sensor data during communication outages.
+A rule that flags null (NaN) values in rows that exist. It does **not** see rows the source never returned. Historians often report outages that way, so use the Gap Rule for those.
 
 ### Range Rule
 

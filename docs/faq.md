@@ -74,7 +74,14 @@ Use the `DeltaRule` to flag readings that change too much between consecutive me
 
 ### How do I detect timestamp gaps?
 
-Use `result.check_timestamps()` which identifies gaps where the time difference exceeds twice the expected frequency.
+There are two tools:
+
+- `result.check_timestamps()` *reports* gaps (time difference above twice the expected frequency) as a diagnostic table.
+- Gap detection in `tsqc.check()` *flags* missing timestamps as quality rows: `tsqc.check(df, window_start=..., window_end=..., tail_grace="2h")`. These rows count in `summary()` and `issue_summary()` and appear in `plot()`, so outage alerts fire. It also catches leading and trailing gaps and tags that returned zero rows. See [GapRule](rules.md#gaprule-missing-timestamps).
+
+### Why does `NullRule` report 100% good when my historian had an outage?
+
+Many historians return *fewer rows* during an outage instead of NaN rows. `NullRule` can only flag rows that exist, so enable gap detection (above) to see absent rows.
 
 ### How do I detect duplicate timestamps?
 

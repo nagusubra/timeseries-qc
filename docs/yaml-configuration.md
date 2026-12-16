@@ -93,6 +93,17 @@ Five check types map to the built-in rules: `null`, `flatline`, `delta`, `range`
 | `delta` | `min_delta`, `max_delta` (at least one required) | `sus` |
 | `range` | `min`, `max` (at least one required) | `bad` |
 | `outlier` | `method` (`zscore`, `mad`, or `iqr`), `threshold`, `window`, `min_periods` | `sus` |
+| `gap` | `expected_interval`, `gap_factor`, `tail_grace`, `window_start`, `window_end`, `default_interval` (all optional) | `bad` |
+
+`check: gap` enables [missing-timestamp detection](rules.md#gaprule-missing-timestamps) for the tags it applies to. Query-specific values (`window_start`, `window_end`) are usually passed to `tsqc.check()` instead, and they fill in whatever the YAML rule leaves unset:
+
+```yaml
+tag_rules:
+  "FLOW.*":
+    - check: gap
+      expected_interval: 1min
+      tail_grace: 2h
+```
 
 ## How do glob patterns work?
 

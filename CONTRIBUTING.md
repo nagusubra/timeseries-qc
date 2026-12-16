@@ -72,3 +72,7 @@ The `main` branch is protected:
 3. Export from `tsqc/rules/__init__.py` and `tsqc/__init__.py`
 4. Add a `check: <name>` handler in `tsqc/config/yaml_parser.py`
 5. Write unit tests in `tests/test_rules.py`
+
+Value rules map `Series -> same-index bool Series`. They must not add or drop rows, and they must handle NaN values, because gap detection can insert NaN placeholder rows. Value rules never see those rows, but sorting and indexing should not assume a contiguous `RangeIndex`.
+
+`GapRule` (`tsqc/rules/gap.py`) is the one exception: it is a marker whose `check()` returns all-False. The real work is `GapRule.find_missing()`, which `tsqc.check()` calls in its "align to expected grid" stage (see `docs/architecture.md`). Tests for it live in `tests/test_gap.py`.

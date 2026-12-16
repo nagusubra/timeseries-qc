@@ -91,6 +91,45 @@ Most industrial historians (Aspen IP21, OSIsoft PI, Wonderware, GE Historian) re
 3. **All output** — `result.df`, `result.plot()`, `issue_summary()`, `check_timestamps()` — displays timestamps in the original source timezone automatically.
 4. If your timestamps are already tz-aware (e.g., ISO 8601 with offset), `assume_tz` is optional.
 
+## Detecting outages that show up as missing rows
+
+Many historians do **not** return NaN rows when a tag stops reporting. A sampled/interpolated query simply returns **fewer rows**: the series ends early or skips a stretch. Value rules such as `NullRule` only score rows that exist, so without gap detection such an outage reports **100% good** and alerting never fires.
+
+Example: a 1-minute flow tag is queried for 39 h (Day 1 00:00 → Day 2 15:00), but the tag stopped reporting at Day 2 08:00:
+
+```python
+import tsqc
+from tsqc import NullRule, FlatlineRule
+
+result = tsqc.check(
+    df,                                   # 1,921 rows, last sample Day 2 08:00, no NaN
+    rules=[NullRule(), FlatlineRule(window="1h")],
+    assume_tz="America/Edmonton",
+    window_start="2026-03-01 00:00",      # the window you queried
+    window_end="2026-03-02 15:00",
+    tail_grace="2h",                      # allow for normal ingestion latency
+    expected_interval="infer",            # median step per tag (1 min here)
+    expected_tags=["TAG-A", "TAG-B"],     # tags that returned zero rows are flagged too
+)
+
+result.summary()[["tag_name", "expected_rows", "n_missing_ts", "pct_missing_ts", "last_ts"]]
+#   tag_name  expected_rows  n_missing_ts  pct_missing_ts                    last_ts
+#      TAG-A           2221           300           13.51  2026-03-02 08:00:00-07:00
+
+result.issue_summary()
+#   TAG-A  2026-03-02T08:01  2026-03-02T13:01  300  bad  5.0  missing timestamp
+
+if not result.issue_summary().empty:
+    send_alert(result.issue_summary())    # now fires
+```
+
+Tips:
+
+- **Use sampled / interpolated queries** (e.g. PI `interpolated`, IP21 `aggregates`) for gap detection. Raw *exception-based / compressed* data only stores a value when it changes, so long steps are normal there.
+- Set `tail_grace` to the latest normal arrival delay of your slowest signals (e.g. `"1h"` for derived hourly tags), so data that simply hasn't landed yet is not flagged.
+- Pass `now=` when re-running a historical window, so results are reproducible.
+- The boolean `missing_timestamp` column lets you separate inserted placeholder rows from real data: `result.df[~result.df["missing_timestamp"]]`.
+
 ## API wrapper
 
 For custom integrations, wrap `timeseries-qc` in an HTTP endpoint:

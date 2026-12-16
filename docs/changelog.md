@@ -7,6 +7,25 @@ description: Version history and release notes for the timeseries-qc library.
 
 ## Unreleased
 
+## 0.6.0 — 2026-12-15
+
+### Missing-Timestamp Detection
+
+- **`GapRule`** (YAML `check: gap`): detects absent rows (the way historians usually report an outage) and inserts one `bad` row per missing expected timestamp (reason `missing timestamp`). Interior, leading, and trailing gaps are detected, as are tags with zero rows. See [Rule Engine → GapRule](rules.md#gaprule-missing-timestamps).
+- **New `check()` arguments**: `expected_interval`, `gap_factor`, `window_start`, `window_end`, `tail_grace`, `now`, `expected_tags`. Opt-in: output is unchanged unless one is passed.
+- **Results**: a `missing_timestamp` column; `summary()` adds `expected_interval`, `expected_rows`, `n_missing_ts`, `pct_missing_ts`, `first_ts`, `last_ts`; `issue_summary()` segments; `plot()` draws a hatched **missing timestamp** legend entry.
+- **Docs**: `NullRule` now states it does not detect absent rows. New [historian outage example](scada-integration.md#detecting-outages-that-show-up-as-missing-rows).
+
+### Fixes
+
+- `check()` works with duplicate index labels (e.g. `pd.concat` without `ignore_index=True`) and keeps the caller's labels.
+- `plot()` and `export_report()` no longer crash on NaT timestamps (naive times in a DST spring-forward hour); those rows still appear in `issue_summary()`.
+- `check_timestamps()` lists `dst_ambiguous` rows in a stable order.
+
+### Infrastructure
+
+- CI tests Python 3.9 to 3.13 on `ubuntu-24.04`. Dependabot groups MkDocs updates and only bumps pip requirements when needed.
+
 ## 0.5.0 — 2026-08-02
 
 ### Cleanup

@@ -14,9 +14,35 @@ _COLOR_MAP = {
 # Draw bad first so good segments render on top when segments overlap at borders
 _QUALITY_ORDER = ["bad", "sus", "good"]
 
+MISSING_LABEL = "missing timestamp"
+
+
+def _bar_trace(sub: pd.DataFrame, name: str, color: str, pattern: dict | None = None) -> go.Bar:
+    duration_ms = ((sub["end"] - sub["start"]).dt.total_seconds() * 1000).astype(int).tolist()
+    marker: dict = {"color": color}
+    if pattern is not None:
+        marker["pattern"] = pattern
+    return go.Bar(
+        x=duration_ms,
+        y=sub["tag_name"].astype(str).tolist(),
+        base=[ts.isoformat() for ts in sub["start"]],
+        orientation="h",
+        marker=marker,
+        hovertext=sub["hover"].tolist(),
+        hoverinfo="text",
+        name=name,
+        legendgroup=name,
+        showlegend=True,
+        opacity=0.85,
+        width=0.5,
+        offsetgroup=name,
+    )
+
 
 def _human_duration(seconds: float) -> str:
     """Convert seconds to a human-readable string like '2h 15m' or '45s'."""
+    if pd.isna(seconds):
+        return "unknown"
     seconds = max(0, int(seconds))
     hours, rem = divmod(seconds, 3600)
     minutes, secs = divmod(rem, 60)
@@ -36,20 +62,27 @@ def build_timeline_figure(
     title: str = "Data Quality Timeline",
     height: int = 400,
     display_tz: str = "UTC",
+    missing_color: str = "#FF0000",
 ) -> go.Figure:
     """Build a Plotly Gantt-style quality timeline figure.
 
     Args:
         segments: Output of encode_quality_runs() — columns: tag_name, quality,
-                  start, end, duration_seconds.
+                  start, end, duration_seconds (+ optional "missing").
         summary: Per-tag summary DataFrame (from QCResult.summary()). Used for
                  Y-axis ordering (worst-first). If None, tags ordered by appearance.
         title: Figure title.
         height: Base figure height in px. Auto-scales +30px per tag beyond 10.
+        missing_color: Colour of missing-timestamp segments (segments with
+                 ``missing == True``), drawn hatched in their own legend entry.
 
     Returns:
         plotly.graph_objects.Figure
     """
+    if not segments.empty:
+        # Segments of rows with NaT timestamps (see encode_quality_runs) have no
+        # position on the time axis; they still appear in issue_summary().
+        segments = segments[segments["start"].notna() & segments["end"].notna()]
     if segments.empty:
         return go.Figure(layout=go.Layout(title=title))
 
@@ -95,33 +128,30 @@ def build_timeline_figure(
 
     fig = go.Figure()
 
+    if "missing" in segments.columns:
+        missing_mask = segments["missing"].astype(bool)
+        missing_segs = segments[missing_mask]
+        segments = segments[~missing_mask]
+    else:
+        missing_segs = segments.iloc[0:0]
+
     # One trace per quality level with array-valued x/base (not one trace per segment).
     for quality_level in _QUALITY_ORDER:
         sub = segments[segments["quality"] == quality_level]
         if sub.empty:
             continue
 
-        color = _COLOR_MAP[quality_level]
-        duration_ms = (
-            (sub["end"] - sub["start"]).dt.total_seconds() * 1000
-        ).astype(int).tolist()
-        bases = [ts.isoformat() for ts in sub["start"]]
+        fig.add_trace(_bar_trace(sub, name=quality_level, color=_COLOR_MAP[quality_level]))
 
-        fig.add_trace(go.Bar(
-            x=duration_ms,
-            y=sub["tag_name"].astype(str).tolist(),
-            base=bases,
-            orientation="h",
-            marker_color=color,
-            hovertext=sub["hover"].tolist(),
-            hoverinfo="text",
-            name=quality_level,
-            legendgroup=quality_level,
-            showlegend=True,
-            opacity=0.85,
-            width=0.5,
-            offsetgroup=quality_level,
-        ))
+    if not missing_segs.empty:
+        fig.add_trace(
+            _bar_trace(
+                missing_segs,
+                name=MISSING_LABEL,
+                color=missing_color,
+                pattern=dict(shape="/", fgcolor="#FFFFFF", size=6, solidity=0.3),
+            )
+        )
 
     fig.update_layout(
         title=title,
