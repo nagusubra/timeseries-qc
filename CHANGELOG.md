@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `plot()` and `export_report()` no longer crash when some timestamps are NaT, e.g. naive times inside a DST spring-forward hour with `assume_tz`. Those rows can't be placed on the time axis, so they are left off the chart but still listed in `issue_summary()` (start/end `NaT`).
 - `check_timestamps()` lists `dst_ambiguous` rows in a stable, sorted order instead of set order, so reports are reproducible.
 
+### Infrastructure
+- CI test matrix runs on `ubuntu-24.04` with `fail-fast: false` and covers Python 3.9 to 3.13 (`ubuntu-latest` is now 26.04, which has no Python 3.9 in `setup-python`).
+- Dependabot: one grouped PR for all `mkdocs*` packages, and `versioning-strategy: increase-if-necessary` for pip, which fixes the weekly pip update job failing on `mkdocs-material[imaging]`.
+
 ## [0.5.0] - 2026-08-02
 
 ### Changed

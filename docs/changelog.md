@@ -22,6 +22,10 @@ description: Version history and release notes for the timeseries-qc library.
 - `plot()` and `export_report()` no longer crash on NaT timestamps (naive times in a DST spring-forward hour); those rows still appear in `issue_summary()`.
 - `check_timestamps()` lists `dst_ambiguous` rows in a stable order.
 
+### Infrastructure
+
+- CI tests Python 3.9 to 3.13 on `ubuntu-24.04`. Dependabot groups MkDocs updates and only bumps pip requirements when needed.
+
 ## 0.5.0 — 2026-08-02
 
 ### Cleanup
