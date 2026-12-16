@@ -65,7 +65,7 @@ include = ["tsqc*"]
 exclude = ["synthetic_data_generation*", "examples*", "tests*"]
 
 [tool.setuptools.package-data]
-tsqc = ["assets/*"]
+tsqc = ["assets/*", "py.typed"]
 
 [tool.ruff]
 target-version = "py39"
