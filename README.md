@@ -4,6 +4,7 @@
   <img src="./docs/assets/brand/logo-master-512.png" alt="timeseries-qc logo" width="128" height="128">
 </p>
 
+[![CI](https://github.com/nagusubra/timeseries-qc/actions/workflows/ci.yml/badge.svg)](https://github.com/nagusubra/timeseries-qc/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/timeseries-qc)](https://pypi.org/project/timeseries-qc/)
 [![Python](https://img.shields.io/pypi/pyversions/timeseries-qc)](https://pypi.org/project/timeseries-qc/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
